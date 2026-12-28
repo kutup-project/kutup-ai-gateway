@@ -2,7 +2,7 @@
 #
 #   docker build -t kutup-ai-gateway .
 #
-# The published image (ghcr.io/kutup-project/kutup-home-ai-gateway,
+# The published image (ghcr.io/kutup-project/kutup-ai-gateway,
 # made by deploy/release.Dockerfile) has the same layout.
 # distroless, unprivileged (65532).
 # Configuration (mounted): /etc/kutup-ai-gateway/config.toml.

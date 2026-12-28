@@ -19,7 +19,7 @@ trap 'rm -f "$tmp"' EXIT
     cat <<'HEADER'
 THIRD-PARTY LICENCES
 
-kutup-ai-gateway (repository: kutup-home-ai-gateway) is licensed under AGPL-3.0-only;
+kutup-ai-gateway is licensed under AGPL-3.0-only;
 see LICENSE. It is distributed together with the third-party software listed below,
 each under its own licence.
 

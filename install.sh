@@ -2,11 +2,11 @@
 # Installs or upgrades kutup-ai-gateway on Linux with systemd. Run as root.
 #
 # The latest release (a static binary and the admin UI, checked against its SHA-256):
-#   curl -fsSL https://raw.githubusercontent.com/kutup-project/kutup-home-ai-gateway/main/install.sh | sudo sh
+#   curl -fsSL https://raw.githubusercontent.com/kutup-project/kutup-ai-gateway/main/install.sh | sudo sh
 #
 # From a clone (builds the checked-out commit in Docker):
-#   git clone https://github.com/kutup-project/kutup-home-ai-gateway
-#   cd kutup-home-ai-gateway
+#   git clone https://github.com/kutup-project/kutup-ai-gateway
+#   cd kutup-ai-gateway
 #   sudo ./install.sh
 #
 # Options:
@@ -18,7 +18,7 @@
 # /var/backups/kutup-ai-gateway, replaces the program and the admin UI, and starts it again.
 set -eu
 
-REPO=kutup-project/kutup-home-ai-gateway
+REPO=kutup-project/kutup-ai-gateway
 SERVICE=kutup-ai-gateway
 BIN=/usr/local/bin/kutup-ai-gateway
 SHARE=/usr/local/share/kutup-ai-gateway
