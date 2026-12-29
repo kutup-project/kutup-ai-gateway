@@ -235,29 +235,61 @@ async fn sleep_siblings(registry: &Registry, http: &reqwest::Client, up: &Upstre
     }
 }
 
-/// Queries `GET /is_sleeping` once so the gateway knows if an upstream was already asleep on start.
-async fn sync_initial_state(registry: &Registry, http: &reqwest::Client) {
-    for e in registry.list() {
-        if e.up.sleep_idle_secs == 0 && e.up.sleep_group.is_none() {
-            continue;
-        }
-        let url = format!("{}/is_sleeping", root_url(&e.up.base_url));
-        let mut req = http.get(&url).timeout(Duration::from_secs(5));
-        if let Some(key) = api_key(&e.up) {
-            req = req.bearer_auth(key);
-        }
-        if let Ok(resp) = req.send().await
-            && resp.status().is_success()
-            && let Ok(v) = resp.json::<serde_json::Value>().await
-            && v["is_sleeping"].as_bool() == Some(true)
-        {
-            e.sleep.sleeping.store(true, Ordering::SeqCst);
-            info!(upstream = %e.up.name, "upstream is already sleeping");
+/// Probes `GET /is_sleeping` for one upstream and reconciles our local flag if the server
+/// was put to sleep or woken externally (e.g. after a container restart or host script).
+async fn sync_one(sleep: &SleepState, http: &reqwest::Client, up: &Upstream, initial: bool) {
+    if up.sleep_idle_secs == 0 && up.sleep_group.is_none() {
+        return;
+    }
+    if sleep.inflight() > 0 {
+        return;
+    }
+    let url = format!("{}/is_sleeping", root_url(&up.base_url));
+    let mut req = http.get(&url).timeout(Duration::from_secs(3));
+    if let Some(key) = api_key(up) {
+        req = req.bearer_auth(key);
+    }
+    let Ok(resp) = req.send().await else {
+        return;
+    };
+    if !resp.status().is_success() {
+        return;
+    }
+    let Ok(v) = resp.json::<serde_json::Value>().await else {
+        return;
+    };
+    let Some(remote_sleeping) = v["is_sleeping"].as_bool() else {
+        return;
+    };
+    // Never race an active wake/sleep or an in-flight request.
+    let Ok(_guard) = sleep.op.try_lock() else {
+        return;
+    };
+    if sleep.inflight() > 0 {
+        return;
+    }
+    let prev = sleep.sleeping.swap(remote_sleeping, Ordering::SeqCst);
+    if remote_sleeping != prev {
+        if initial && remote_sleeping {
+            info!(upstream = %up.name, "upstream is already sleeping");
+        } else {
+            info!(
+                upstream = %up.name,
+                sleeping = remote_sleeping,
+                "synced external sleep state"
+            );
         }
     }
 }
 
-/// Periodically checks upstreams with `sleep_idle_secs > 0` and puts idle ones to sleep.
+/// Queries `GET /is_sleeping` once so the gateway knows if an upstream was already asleep on start.
+async fn sync_initial_state(registry: &Registry, http: &reqwest::Client) {
+    for e in registry.list() {
+        sync_one(&e.sleep, http, &e.up, true).await;
+    }
+}
+
+/// Periodically syncs external sleep state and puts idle upstreams to sleep.
 pub fn spawn_ticker(registry: Registry, http: reqwest::Client) {
     tokio::spawn(async move {
         sync_initial_state(&registry, &http).await;
@@ -265,10 +297,13 @@ pub fn spawn_ticker(registry: Registry, http: reqwest::Client) {
         loop {
             tick.tick().await;
             for e in registry.list() {
-                if e.up.sleep_idle_secs == 0 {
+                if e.up.sleep_idle_secs == 0 && e.up.sleep_group.is_none() {
                     continue;
                 }
-                if !e.sleep.is_sleeping()
+                // Reconcile against external sleep/wake (e.g. host scripts or container restarts).
+                sync_one(&e.sleep, &http, &e.up, false).await;
+                if e.up.sleep_idle_secs > 0
+                    && !e.sleep.is_sleeping()
                     && e.sleep.inflight() == 0
                     && e.sleep.idle_secs() >= e.up.sleep_idle_secs
                     && let Err(err) = e.sleep.sleep_now(&http, &e.up).await
